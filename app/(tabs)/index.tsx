@@ -1,98 +1,243 @@
-import { Image } from 'expo-image';
-import { Platform, StyleSheet } from 'react-native';
+import { FilterTab } from "@/components/FilterTab";
+import TaskItem, { Task } from "@/components/TaskItem";
+import { COLORS } from "@/constants/colors";
+import styles from "@/styles/globalStyles";
+import { Ionicons } from "@expo/vector-icons";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import React, { useCallback, useEffect, useState } from "react";
+import {
+  FlatList,
+  KeyboardAvoidingView,
+  Platform,
+  SafeAreaView,
+  StatusBar,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from "react-native";
 
-import { HelloWave } from '@/components/hello-wave';
-import ParallaxScrollView from '@/components/parallax-scroll-view';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { Link } from 'expo-router';
+type FilterType = "All" | "Active" | "Completed";
 
-export default function HomeScreen() {
+const STORAGE_KEY = "@task_tracker_tasks";
+
+// ─── Main App ─────────────────────────────────────────────────────────────────
+
+export default function App() {
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [inputText, setInputText] = useState("");
+  const [filter, setFilter] = useState<FilterType>("All");
+  const [isLoading, setIsLoading] = useState(true);
+  const [inputError, setInputError] = useState(false);
+
+  // Load tasks from storage on mount
+  useEffect(() => {
+    loadTasks();
+  }, []);
+
+  // Persist tasks whenever they change
+  useEffect(() => {
+    if (!isLoading) {
+      saveTasks(tasks).catch((err) =>
+        console.error("Failed to save tasks:", err),
+      );
+    }
+  }, [tasks, isLoading]);
+
+  const loadTasks = async () => {
+    // Skip AsyncStorage calls in non-native environments (web, etc.)
+    if (Platform.OS === "web") {
+      setIsLoading(false);
+      return;
+    }
+    try {
+      const stored = await AsyncStorage.getItem(STORAGE_KEY);
+      if (stored) {
+        setTasks(JSON.parse(stored));
+      }
+    } catch (error) {
+      // Silently handle storage errors in native environments
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const saveTasks = async (taskList: Task[]) => {
+    // Skip AsyncStorage calls in non-native environments (web, etc.)
+    if (Platform.OS === "web") {
+      return;
+    }
+    try {
+      await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(taskList));
+    } catch (error) {
+      // Silently handle storage errors in native environments
+    }
+  };
+
+  const addTask = useCallback(() => {
+    const trimmed = inputText.trim();
+    if (!trimmed) {
+      setInputError(true);
+      setTimeout(() => setInputError(false), 800);
+      return;
+    }
+
+    const newTask: Task = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      text: trimmed,
+      completed: false,
+      createdAt: Date.now(),
+    };
+
+    setTasks((prev) => [newTask, ...prev]);
+    setInputText("");
+    setInputError(false);
+  }, [inputText]);
+
+  const toggleTask = useCallback((id: string) => {
+    setTasks((prev) =>
+      prev.map((t) => (t.id === id ? { ...t, completed: !t.completed } : t)),
+    );
+  }, []);
+
+  const deleteTask = useCallback((id: string) => {
+    setTasks((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  // Derived counts
+  const counts = {
+    All: tasks.length,
+    Active: tasks.filter((t) => !t.completed).length,
+    Completed: tasks.filter((t) => t.completed).length,
+  };
+
+  const filteredTasks = tasks.filter((task) => {
+    if (filter === "Active") return !task.completed;
+    if (filter === "Completed") return task.completed;
+    return true;
+  });
+
+  const completionPercent =
+    tasks.length > 0 ? Math.round((counts.Completed / tasks.length) * 100) : 0;
+
   return (
-    <ParallaxScrollView
-      headerBackgroundColor={{ light: '#A1CEDC', dark: '#1D3D47' }}
-      headerImage={
-        <Image
-          source={require('@/assets/images/partial-react-logo.png')}
-          style={styles.reactLogo}
-        />
-      }>
-      <ThemedView style={styles.titleContainer}>
-        <ThemedText type="title">Welcome!</ThemedText>
-        <HelloWave />
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 1: Try it</ThemedText>
-        <ThemedText>
-          Edit <ThemedText type="defaultSemiBold">app/(tabs)/index.tsx</ThemedText> to see changes.
-          Press{' '}
-          <ThemedText type="defaultSemiBold">
-            {Platform.select({
-              ios: 'cmd + d',
-              android: 'cmd + m',
-              web: 'F12',
-            })}
-          </ThemedText>{' '}
-          to open developer tools.
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <Link href="/modal">
-          <Link.Trigger>
-            <ThemedText type="subtitle">Step 2: Explore</ThemedText>
-          </Link.Trigger>
-          <Link.Preview />
-          <Link.Menu>
-            <Link.MenuAction title="Action" icon="cube" onPress={() => alert('Action pressed')} />
-            <Link.MenuAction
-              title="Share"
-              icon="square.and.arrow.up"
-              onPress={() => alert('Share pressed')}
-            />
-            <Link.Menu title="More" icon="ellipsis">
-              <Link.MenuAction
-                title="Delete"
-                icon="trash"
-                destructive
-                onPress={() => alert('Delete pressed')}
-              />
-            </Link.Menu>
-          </Link.Menu>
-        </Link>
+    <SafeAreaView style={styles.safeArea}>
+      <StatusBar barStyle="dark-content" backgroundColor={COLORS.background} />
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        keyboardVerticalOffset={Platform.OS === "ios" ? 0 : 20}
+      >
+        <View style={styles.container}>
+          {/* ── Header ── */}
+          <View style={styles.header}>
+            <View>
+              <Text style={styles.headerTitle}>My Tasks</Text>
+              <Text style={styles.headerSubtitle}>
+                {counts.Completed} of {counts.All} completed
+              </Text>
+            </View>
+            {/* Progress ring indicator */}
+            <View style={styles.progressContainer}>
+              <Text style={styles.progressText}>{completionPercent}%</Text>
+            </View>
+          </View>
 
-        <ThemedText>
-          {`Tap the Explore tab to learn more about what's included in this starter app.`}
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 3: Get a fresh start</ThemedText>
-        <ThemedText>
-          {`When you're ready, run `}
-          <ThemedText type="defaultSemiBold">npm run reset-project</ThemedText> to get a fresh{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> directory. This will move the current{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> to{' '}
-          <ThemedText type="defaultSemiBold">app-example</ThemedText>.
-        </ThemedText>
-      </ThemedView>
-    </ParallaxScrollView>
+          {/* ── Progress Bar ── */}
+          {tasks.length > 0 && (
+            <View style={styles.progressBarTrack}>
+              <View
+                style={[
+                  styles.progressBarFill,
+                  { width: `${completionPercent}%` as any },
+                ]}
+              />
+            </View>
+          )}
+
+          {/* ── Input ── */}
+          <View style={[styles.inputRow, inputError && styles.inputRowError]}>
+            <TextInput
+              style={styles.input}
+              placeholder="Add a new task..."
+              placeholderTextColor={COLORS.textMuted}
+              value={inputText}
+              onChangeText={(text) => {
+                setInputText(text);
+                if (inputError) setInputError(false);
+              }}
+              onSubmitEditing={addTask}
+              returnKeyType="done"
+              maxLength={200}
+            />
+            <TouchableOpacity
+              style={styles.addButton}
+              onPress={addTask}
+              activeOpacity={0.85}
+            >
+              <Ionicons name="add" size={22} color="#FFFFFF" />
+            </TouchableOpacity>
+          </View>
+          {inputError && (
+            <Text style={styles.errorText}>Please enter a task first.</Text>
+          )}
+
+          {/* ── Filters ── */}
+          <View style={styles.filterRow}>
+            {(["All", "Active", "Completed"] as FilterType[]).map((f) => (
+              <FilterTab
+                key={f}
+                label={f}
+                active={filter === f}
+                count={counts[f]}
+                onPress={() => setFilter(f)}
+              />
+            ))}
+          </View>
+
+          {/* ── Task List ── */}
+          <FlatList
+            data={filteredTasks}
+            keyExtractor={(item) => item.id}
+            renderItem={({ item }) => (
+              <TaskItem
+                task={item}
+                onToggle={toggleTask}
+                onDelete={deleteTask}
+              />
+            )}
+            contentContainerStyle={[
+              styles.listContent,
+              filteredTasks.length === 0 && styles.listEmpty,
+            ]}
+            showsVerticalScrollIndicator={false}
+            ListEmptyComponent={
+              <View style={styles.emptyState}>
+                <View style={styles.emptyIconWrapper}>
+                  <Ionicons
+                    name="checkmark-circle"
+                    size={40}
+                    color={COLORS.primary}
+                  />
+                  {/* <Check */}
+                </View>
+                <Text style={styles.emptyTitle}>
+                  {filter === "Completed"
+                    ? "No completed tasks yet"
+                    : filter === "Active"
+                      ? "No active tasks"
+                      : "No tasks yet"}
+                </Text>
+                <Text style={styles.emptySubtitle}>
+                  {filter === "All"
+                    ? "Add your first task above to get started."
+                    : `Switch to 'All' to see all your tasks.`}
+                </Text>
+              </View>
+            }
+          />
+        </View>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  titleContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  stepContainer: {
-    gap: 8,
-    marginBottom: 8,
-  },
-  reactLogo: {
-    height: 178,
-    width: 290,
-    bottom: 0,
-    left: 0,
-    position: 'absolute',
-  },
-});
